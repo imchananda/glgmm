@@ -274,10 +274,11 @@ async function handleMutation(request:Request,api:SheetFetch,ids:SheetIds,rows:S
 export async function trackerApi(request:Request,env:TrackerEnv,admin:boolean) {
   try {
     if(request.method!=="GET"&&request.method!=="POST")return json({message:"วิธีเรียกใช้งานไม่ถูกต้อง"},405);
-    const values=[env.SHEETS_ID,env.GOOGLE_CLIENT_EMAIL,env.GOOGLE_PRIVATE_KEY];
-
     const {SHEETS_ID,GOOGLE_CLIENT_EMAIL,GOOGLE_PRIVATE_KEY}=env;
-    assert(SHEETS_ID&&GOOGLE_CLIENT_EMAIL&&GOOGLE_PRIVATE_KEY,"การเชื่อม Google Sheets ยังตั้งค่าไม่ครบ",503);
+    if(!SHEETS_ID||!GOOGLE_CLIENT_EMAIL||!GOOGLE_PRIVATE_KEY) {
+      const missing=Object.entries({SHEETS_ID,GOOGLE_CLIENT_EMAIL,GOOGLE_PRIVATE_KEY}).filter(([,value])=>!value).map(([name])=>name);
+      return json({message:"ยังไม่ได้ตั้งค่า "+missing.join(", ")+" บน Vercel"},503);
+    }
 
     if(request.method==="POST")assert(admin,"บัญชีนี้ไม่มีสิทธิ์แก้ไขข้อมูล",403);
     const token=await getAccessToken({GOOGLE_CLIENT_EMAIL,GOOGLE_PRIVATE_KEY});
