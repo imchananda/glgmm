@@ -192,15 +192,21 @@ function airClock(series,detailed=false) {
   const text=airClockText(series,detailed);
   return text?'<span class="air-clock" data-air-clock="'+esc(series.id)+'"'+(detailed?" data-detailed":"")+'>'+text+'</span>':"";
 }
-function launchBadge(series) {
+function timelineTiming(series,today=todayInBangkok()) {
   const launch=state.data.lineups?.find(item=>item.id===series.lineup)?.launch_date;
-  if(dayNumber(launch)===null)return '<span class="launch-badge"><small>รอตั้งวันเปิดตัวไลน์อัป</small></span>';
-  const today=todayInBangkok();
-  const {status,date:premiere}=airInfo(series,today);
+  const {status,date}=airInfo(series,today);
   const stopped=status==="airing"||status==="ended";
-  if(stopped&&!premiere)return '<span class="launch-badge"><small>รอวันที่เริ่มออนแอร์</small></span>';
-  const finish=stopped?premiere:today;
-  if(finish<launch)return '<span class="launch-badge"><small>ตรวจสอบวันเปิดตัวและวันฉาย</small></span>';
+  const finish=stopped?date:today;
+  const startDay=dayNumber(launch);
+  const endDay=dayNumber(finish);
+  const days=startDay!==null&&endDay!==null&&endDay>=startDay?endDay-startDay:null;
+  return {status,stopped,launch:startDay===null?"":launch,finish,days};
+}
+function launchBadge(series) {
+  const {launch,finish,stopped,days}=timelineTiming(series);
+  if(!launch)return '<span class="launch-badge"><small>รอตั้งวันเปิดตัวไลน์อัป</small></span>';
+  if(!finish)return '<span class="launch-badge"><small>รอวันที่เริ่มออนแอร์</small></span>';
+  if(days===null)return '<span class="launch-badge"><small>ตรวจสอบวันเปิดตัวและวันฉาย</small></span>';
   const rangeLabel="จาก "+dateText(launch)+" ถึง "+dateText(finish)+(stopped?" (วันเริ่มออนแอร์)":" (วันนี้)");
   const start=new Date(launch+"T00:00:00Z"), end=new Date(finish+"T00:00:00Z");
   let months=(end.getUTCFullYear()-start.getUTCFullYear())*12+end.getUTCMonth()-start.getUTCMonth();
@@ -267,13 +273,20 @@ function seriesRow(s) {
     return '<div class="stage-cell'+(connected?" connected":"")+(i===0?" stage-first":"")+(i===6?" stage-last":"")+'">'+control+'<span class="stage-mobile">'+label+'</span><span class="stage-caption '+style+replay+'">'+esc(replay?playback.label:text)+'</span></div>';
   }).join("")+'</div>'+(current?'<div class="row-more"><h3>'+esc(stages.find(([k])=>k===current)[1])+' · '+esc(s.name)+'</h3>'+(current==="air"?airSummary(s):eventList(eventsFor(s.id,current)))+'</div>':"");
 }
-function seriesSortRank(series) {
-  const status=airInfo(series).status;
-  return status==="ended"?2:status==="airing"?1:0;
+function sortedTimeline(seriesList) {
+  const today=todayInBangkok();
+  return seriesList.map(series=>{
+    const {status,days}=timelineTiming(series,today);
+    const group=status==="ended"?2:status==="airing"?1:0;
+    const updates=group===0?eventsFor(series.id).filter(event=>event.stage!=="announce"&&event.stage!=="air"):[];
+    const shooting=updates.find(event=>event.stage==="shoot"&&Number(event.queue)>0);
+    return {series,group,days:days??-1,updateCount:updates.length,queue:Number(shooting?.queue)||0};
+  }).sort((a,b)=>
+    a.group-b.group||b.days-a.days||a.updateCount-b.updateCount||a.queue-b.queue
+  ).map(entry=>entry.series);
 }
-function compareSeriesProgress(a,b) {return seriesSortRank(a)-seriesSortRank(b);}
 function trackerUI() {
-  const all=publicSeries().slice().sort(compareSeriesProgress);
+  const all=sortedTimeline(publicSeries());
   const matches=all.filter(s=>filters[state.filter](s)&&seriesSearch(s));
   return '<div class="metrics" aria-label="กรองตามสถานะ">'+metricDefs.map(([key,label,icon])=>'<button class="metric" data-filter="'+key+'" aria-pressed="'+(state.filter===key)+'"><span class="metric-icon" aria-hidden="true">'+icon+'</span><span><small>'+label+'</small><strong>'+all.filter(filters[key]).length+'</strong></span></button>').join("")+'</div><div class="panel"><div class="toolbar"><h2 class="panel-title">ซีรีส์ในไลน์อัป</h2><div class="group tracker-tools">'+lineupSelect()+'<div class="search-tools"><input id="search" type="search" placeholder="ค้นหาเรื่องหรือนักแสดง" aria-label="ค้นหาซีรีส์" value="'+esc(state.search)+'"><button class="ctrl refresh-icon" type="button" data-refresh aria-label="รีเฟรชข้อมูล" title="รีเฟรชข้อมูล"><span aria-hidden="true">⟳</span></button></div></div></div><div class="timeline-head"><b>ซีรีส์ / อัปเดตล่าสุด</b>'+stages.map(([,label])=>'<b>'+label+'</b>').join("")+'</div><div id="rows">'+(matches.length?matches.map(seriesRow).join(""):'<p class="empty">ไม่มีซีรีส์ที่ตรงกับการค้นหา</p>')+'</div></div>';
 }
@@ -567,7 +580,7 @@ view.addEventListener("change",event=>{if(event.target.id==="lineup"){state.line
 view.addEventListener("input",event=>{
   if(event.target.id==="search"){
     state.search=event.target.value;
-    const rows=publicSeries().filter(s=>filters[state.filter](s)&&seriesSearch(s)).sort(compareSeriesProgress);
+    const rows=sortedTimeline(publicSeries().filter(s=>filters[state.filter](s)&&seriesSearch(s)));
     document.getElementById("rows").innerHTML=rows.map(seriesRow).join("")||'<p class="empty">ไม่มีซีรีส์ที่ตรงกับการค้นหา</p>';
   }
 });
