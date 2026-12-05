@@ -65,7 +65,7 @@ function demoData() {
 }
 function markConnection(message) {
   connection.dataset.mode=state.mode;
-  connection.textContent=message??({loading:"กำลังโหลดข้อมูล",demo:"ข้อมูลสมมติ · การแก้ไขบันทึกในเบราว์เซอร์นี้",sheets:"เชื่อมต่อ Google Sheets แล้ว",error:"โหลดข้อมูลไม่สำเร็จ ลองกดรีเฟรชอีกครั้ง"})[state.mode];
+  connection.textContent=message??({loading:"กำลังโหลดข้อมูล",demo:"ข้อมูลสมมติ · การแก้ไขบันทึกในเบราว์เซอร์นี้",sheets:"",error:"โหลดข้อมูลไม่สำเร็จ ลองกดรีเฟรชอีกครั้ง"})[state.mode];
 }
 function syncConfig(data) {
   state.mode=data.mode;
@@ -342,7 +342,7 @@ function adminUI() {
 }
 function render() {
   document.body.dataset.page=state.page;
-  const titles={tracker:["ไทม์ไลน์<span>ซีรีส์</span>","ติดตามทุกเรื่องในไลน์อัป ตั้งแต่เปิดตัวถึงวันออนแอร์"],calendar:["ปฏิทิน<span>ออนแอร์</span>","ดูวันเริ่มฉายและเรื่องที่รอยืนยันกำหนด"],admin:["จัดการ<span>ซีรีส์</span>","แก้ไขข้อมูลซีรีส์และบันทึกความคืบหน้าล่าสุด"]};
+  const titles={tracker:["GMMTV <span>GL Series Tracker</span>","ติดตามซีรีส์ Girls’ Love (GL) ของ GMMTV ตั้งแต่เปิดตัวถึงวันออนแอร์"],calendar:["ปฏิทิน<span>ออนแอร์</span>","ดูวันเริ่มฉายและเรื่องที่รอยืนยันกำหนด"],admin:["จัดการ<span>ซีรีส์</span>","แก้ไขข้อมูลซีรีส์และบันทึกความคืบหน้าล่าสุด"]};
   document.querySelector("#page-title").innerHTML=titles[state.page][0];
   document.querySelector("#page-description").textContent=titles[state.page][1];
   document.querySelectorAll("button[data-view]").forEach(b=>{if(b.dataset.view===state.page)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
