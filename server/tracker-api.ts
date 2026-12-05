@@ -8,7 +8,7 @@ export type TrackerEnv = {
 type RecordRow = Record<string, string | boolean>;
 type Table = "Series" | "Updates" | "Media" | "Lineups";
 const columns = {
-  Series: ["id","lineup","name","english","director","cast","episodes","air_status","air_date","air_window","channel","summary","published","watch_url","air_configured"],
+  Series: ["id","lineup","name","english","director","cast","episodes","air_status","air_date","air_window","channel","summary","published","watch_url","air_configured","weekly_episodes"],
   Updates: ["id","series_id","stage","state","date","queue","detail","url","edited_at","edited_by","hidden"],
   Media: ["id","series_id","type","title","url","date"],
   Lineups: ["id","launch_date"],
@@ -18,7 +18,7 @@ const googleTokenEndpoint = "https://oauth2.googleapis.com/token";
 const sheetScope = "https://www.googleapis.com/auth/spreadsheets";
 const canonicalLineup = (name:string) => name==="GMMTVNEXTGEN"?"GMMTVNEXT":name;
 const rowFields = {
-  series: {lineup:60,name:160,english:160,director:200,cast:2000,episodes:3,air_status:20,air_date:10,air_window:100,channel:200,summary:2000,published:5,watch_url:1500},
+  series: {lineup:60,name:160,english:160,director:200,cast:2000,episodes:3,air_status:20,air_date:10,air_window:100,channel:200,summary:2000,published:5,watch_url:1500,weekly_episodes:5},
   update: {stage:10,state:10,date:10,queue:3,detail:2000,url:1500},
   media: {type:10,title:160,url:1500,date:10},
 };
@@ -110,9 +110,9 @@ async function getRows(api:SheetFetch,ids:SheetIds) {
   available.forEach((table,i)=>{
     const [header,...rows]=result.valueRanges[i]?.values??[];
     if(!header?.length) return;
-    assert(columns[table].every((name,j)=>header[j]===name||((["hidden","watch_url","air_configured"].includes(name))&&!header[j])),"หัวตาราง "+table+" ไม่ตรงกับระบบ กรุณาใช้ชีตเปล่าสำหรับเริ่มต้น",409);
+    assert(columns[table].every((name,j)=>header[j]===name||((["hidden","watch_url","air_configured","weekly_episodes"].includes(name))&&!header[j])),"หัวตาราง "+table+" ไม่ตรงกับระบบ กรุณาใช้ชีตเปล่าสำหรับเริ่มต้น",409);
     records[table]=rows.map((r,index)=>Object.assign(
-      Object.fromEntries(columns[table].map((key,j)=>[key,["published","hidden","air_configured"].includes(key)?String(r[j]).toLowerCase()==="true":key==="lineup"?canonicalLineup(String(r[j]??"")):sheetText(key,r[j])])),
+      Object.fromEntries(columns[table].map((key,j)=>[key,["published","hidden","air_configured","weekly_episodes"].includes(key)?String(r[j]).toLowerCase()==="true":key==="lineup"?canonicalLineup(String(r[j]??"")):sheetText(key,r[j])])),
       {_index:String(index+1)},
     )).filter(row=>row.id);
   });
@@ -151,6 +151,8 @@ function validateValues(type:MutationType,values:Record<string,unknown>) {
     payload.lineup=canonicalLineup(payload.lineup);
     assert(["unknown","scheduled","airing","ended","postponed"].includes(payload.air_status),"สถานะออนแอร์ไม่ถูกต้อง");
     assert(payload.air_status!=="scheduled"||payload.air_date||payload.air_window,"กรุณาระบุวันที่หรือช่วงฉาย");
+    assert(!payload.weekly_episodes||["true","false"].includes(payload.weekly_episodes),"รูปแบบตารางรายตอนไม่ถูกต้อง");
+    assert(payload.weekly_episodes!=="true"||(payload.air_date&&payload.episodes),"กรุณากรอกวันที่เริ่มฉายและจำนวนตอนเพื่อสร้างตารางรายสัปดาห์");
     assert(!payload.episodes||/^[1-9]\d{0,2}$/.test(payload.episodes),"จำนวนตอนไม่ถูกต้อง");
   } else if(type==="update") {
     assert(["announce","read","workshop","fitting","shoot","wrap","air"].includes(payload.stage),"ขั้นตอนไม่ถูกต้อง");
@@ -185,7 +187,7 @@ async function importBackup(api:SheetFetch,ids:SheetIds,rows:SheetRows,body:Reco
     const id=migratedId(value.id);
     if(importedIds.has(id))continue;
     const fields=validateValues("series",{...value,published:"false"});
-    imported.Series.push({...fields,id,published:false});
+    imported.Series.push({...fields,id,published:false,weekly_episodes:fields.weekly_episodes==="true"});
     importedIds.add(id);
   }
   for(const [type,entries,table] of [["update",updates,"Updates"],["media",media,"Media"]] as const) {
@@ -244,9 +246,11 @@ async function handleMutation(request:Request,api:SheetFetch,ids:SheetIds,rows:S
   const available=await initialize(api,ids);
   const requests:unknown[]=[];
   if(type==="series") {
-    const row:RecordRow={...values,id:previous?.id??crypto.randomUUID(),published:values.published==="true",air_configured:true};
+    const row:RecordRow={...values,id:previous?.id??crypto.randomUUID(),published:values.published==="true",air_configured:true,weekly_episodes:values.weekly_episodes==="true"};
     if(previous && !Object.hasOwn(body.values,"watch_url")) row.watch_url=previous.watch_url;
-    requests.push({updateCells:{start:{sheetId:available.Series,rowIndex:0,columnIndex:columns.Series.length-2},rows:[{values:cells(["watch_url","air_configured"])}],fields:"userEnteredValue"}});
+    if(previous && !Object.hasOwn(body.values,"weekly_episodes")) row.weekly_episodes=previous.weekly_episodes;
+    const optionalHeaders=columns.Series.slice(-3);
+    requests.push({updateCells:{start:{sheetId:available.Series,rowIndex:0,columnIndex:columns.Series.length-optionalHeaders.length},rows:[{values:cells(optionalHeaders)}],fields:"userEnteredValue"}});
     if(previous) {
       requests.push({updateCells:{start:{sheetId:available.Series,rowIndex:Number(previous._index),columnIndex:0},rows:[{values:valuesFor("Series",row)}],fields:"userEnteredValue"}});
     } else requests.push(append(available.Series!,"Series",row));

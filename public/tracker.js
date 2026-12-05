@@ -296,13 +296,29 @@ function monthLayout(month) {
 function calendarDay(date,today,releases,isWeekend) {
   const count=releases?.length??0;
   const isToday=date===today;
-  const description=dateText(date)+(count?" · เริ่มฉาย "+count+" เรื่อง":"");
+  const description=dateText(date)+(count?" · มีตารางฉาย "+count+" เรื่อง":"");
   const status=(isToday?'<span class="calendar-today-tag">วันนี้</span>':"")
     +(count?'<span class="calendar-count"><i></i><span>'+count+' เรื่อง</span></span>':"");
   return '<button type="button" class="calendar-day'+(isWeekend?' weekend':'')+(count?' premiere':'')+'" data-cal-day="'+date+'" aria-label="'+esc(description)+'" aria-pressed="'+(date===state.calendarDay)+'"'+(isToday?' aria-current="date"':'')+'><span class="calendar-number">'+Number(date.slice(-2))+'</span>'+(status?'<span class="calendar-day-status" aria-hidden="true">'+status+'</span>':"")+'</button>';
 }
+function calendarSchedule(series,today) {
+  const {date}=airInfo(series,today);
+  if(!date)return [];
+  const count=Number(series.episodes);
+  if(!series.weekly_episodes||!Number.isInteger(count)||count<1||count>999)return [{series,date}];
+  const first=dayNumber(date);
+  return Array.from({length:count},(_,index)=>({
+    series,
+    date:new Date((first+index*7)*86_400_000).toISOString().slice(0,10),
+    episode:index+1,
+    count,
+  }));
+}
 function calendarRows(items) {
-  return items.map(s=>'<div class="calendar-release"><span class="calendar-release-date">'+esc(airText(s))+'</span><button class="series-name" data-detail="'+esc(s.id)+'">'+esc(s.name)+'</button>'+airClock(s)+'</div>').join("");
+  return items.map(({series,date,episode,count})=>{
+    const label=episode?"EP."+episode+" / "+count+(episode===count?" · ตอนจบ":"")+(episode>1?" · ตามรอบรายสัปดาห์":""):"";
+    return '<div class="calendar-release"><span class="calendar-release-date">'+esc(date?dateText(date):airText(series))+'</span><button class="series-name" data-detail="'+esc(series.id)+'">'+esc(series.name)+'</button>'+(label?'<span class="series-meta">'+esc(label)+'</span>':"")+(!episode||episode===1?airClock(series):"")+'</div>';
+  }).join("");
 }
 function calendarUI() {
   const today=todayInBangkok();
@@ -311,14 +327,13 @@ function calendarUI() {
   const dateMap=new Map();
   const waiting=[];
   for(const series of publicSeries()) {
-    const {date}=airInfo(series,today);
-    if(!date) {
-      waiting.push(series);
-      continue;
+    const schedule=calendarSchedule(series,today);
+    if(!schedule.length)waiting.push({series});
+    for(const entry of schedule) {
+      const releases=dateMap.get(entry.date)??[];
+      releases.push(entry);
+      dateMap.set(entry.date,releases);
     }
-    const releases=dateMap.get(date)??[];
-    releases.push(series);
-    dateMap.set(date,releases);
   }
   const dates=[...dateMap.keys()].sort();
   const visible=state.calendarDay?dateMap.get(state.calendarDay)??[]:dates.filter(date=>date.startsWith(month+"-")).flatMap(date=>dateMap.get(date));
@@ -328,8 +343,8 @@ function calendarUI() {
     const date=month+"-"+String(index-offset+1).padStart(2,"0");
     return calendarDay(date,today,dateMap.get(date),index%7>=5);
   }).join("");
-  const entries=visible.length?calendarRows(visible):'<p class="calendar-empty">'+(state.calendarDay?"ไม่มีซีรีส์เริ่มฉายในวันที่เลือก":"เดือนนี้ยังไม่มีซีรีส์เริ่มฉาย")+'</p>'+(!state.calendarDay&&next?'<button class="ctrl calendar-jump" data-cal-jump="'+esc(next)+'">ดูวันฉาย '+esc(dateText(next))+'</button>':"");
-  return '<div class="calendar-layout"><div class="calendar-lineup"><label for="lineup">ไลน์อัป</label>'+lineupSelect()+'</div><section class="calendar-main" aria-labelledby="calendar-month"><div class="calendar-toolbar"><div class="calendar-month-nav"><button class="ctrl calendar-nav" type="button" aria-label="เดือนก่อน" data-cal-step="-1"><span aria-hidden="true">‹</span></button><h2 id="calendar-month" aria-live="polite">'+esc(monthFormat.format(monthStart(month)))+'</h2><button class="ctrl calendar-nav" type="button" aria-label="เดือนถัดไป" data-cal-step="1"><span aria-hidden="true">›</span></button></div><button class="ctrl calendar-today" data-cal-today type="button">วันนี้</button></div><div class="calendar-week">'+weekdayShort.map((label,i)=>'<abbr title="'+weekdayLong[i]+'">'+label+'</abbr>').join("")+'</div><div class="calendar-grid" aria-label="วันในเดือน">'+cells+'</div><div class="calendar-legend"><span><i class="legend-today"></i>วันนี้</span><span><i class="legend-premiere"></i>มีซีรีส์เริ่มฉาย</span></div></section><aside class="calendar-sidebar" aria-label="รายละเอียดกำหนดฉาย"><section class="calendar-list" aria-labelledby="calendar-selection" aria-live="polite"><div class="calendar-list-heading"><h3 id="calendar-selection" tabindex="-1">'+(state.calendarDay?esc(dateText(state.calendarDay)):"เริ่มฉายในเดือนนี้")+'</h3>'+(state.calendarDay?'<button type="button" class="quiet" data-cal-clear>ดูทั้งเดือน</button>':"")+'</div>'+entries+'</section><section class="calendar-list calendar-waiting"><div class="calendar-list-heading"><h3>รอยืนยันวันฉาย</h3></div>'+(waiting.length?calendarRows(waiting):'<p class="calendar-empty">ไม่มีเรื่องรอยืนยันวันฉาย</p>')+'</section></aside></div>';
+  const entries=visible.length?calendarRows(visible):'<p class="calendar-empty">'+(state.calendarDay?"ไม่มีตารางฉายในวันที่เลือก":"เดือนนี้ยังไม่มีตารางฉาย")+'</p>'+(!state.calendarDay&&next?'<button class="ctrl calendar-jump" data-cal-jump="'+esc(next)+'">ดูวันฉาย '+esc(dateText(next))+'</button>':"");
+  return '<div class="calendar-layout"><div class="calendar-lineup"><label for="lineup">ไลน์อัป</label>'+lineupSelect()+'</div><section class="calendar-main" aria-labelledby="calendar-month"><div class="calendar-toolbar"><div class="calendar-month-nav"><button class="ctrl calendar-nav" type="button" aria-label="เดือนก่อน" data-cal-step="-1"><span aria-hidden="true">‹</span></button><h2 id="calendar-month" aria-live="polite">'+esc(monthFormat.format(monthStart(month)))+'</h2><button class="ctrl calendar-nav" type="button" aria-label="เดือนถัดไป" data-cal-step="1"><span aria-hidden="true">›</span></button></div><button class="ctrl calendar-today" data-cal-today type="button">วันนี้</button></div><div class="calendar-week">'+weekdayShort.map((label,i)=>'<abbr title="'+weekdayLong[i]+'">'+label+'</abbr>').join("")+'</div><div class="calendar-grid" aria-label="วันในเดือน">'+cells+'</div><div class="calendar-legend"><span><i class="legend-today"></i>วันนี้</span><span><i class="legend-premiere"></i>มีตารางฉาย</span></div></section><aside class="calendar-sidebar" aria-label="รายละเอียดกำหนดฉาย"><section class="calendar-list" aria-labelledby="calendar-selection" aria-live="polite"><div class="calendar-list-heading"><h3 id="calendar-selection" tabindex="-1">'+(state.calendarDay?esc(dateText(state.calendarDay)):"ตารางฉายเดือนนี้")+'</h3>'+(state.calendarDay?'<button type="button" class="quiet" data-cal-clear>ดูทั้งเดือน</button>':"")+'</div>'+entries+'</section><section class="calendar-list calendar-waiting"><div class="calendar-list-heading"><h3>รอยืนยันวันฉาย</h3></div>'+(waiting.length?calendarRows(waiting):'<p class="calendar-empty">ไม่มีเรื่องรอยืนยันวันฉาย</p>')+'</section></aside></div>';
 }
 function adminUI() {
   if(!state.admin) return '<div class="panel"><p class="empty">เข้าสู่ระบบด้วยบัญชีแอดมินเพื่อจัดการข้อมูล · <a href="/api/tracker?login=1" target="_top">เข้าสู่ระบบ</a></p></div>';
@@ -342,7 +357,7 @@ function adminUI() {
 }
 function render() {
   document.body.dataset.page=state.page;
-  const titles={tracker:["GMMTV <span>GL Series Tracker</span>","ติดตามซีรีส์ Girls’ Love (GL) ของ GMMTV ตั้งแต่เปิดตัวถึงวันออนแอร์"],calendar:["ปฏิทิน<span>ออนแอร์</span>","ดูวันเริ่มฉายและเรื่องที่รอยืนยันกำหนด"],admin:["จัดการ<span>ซีรีส์</span>","แก้ไขข้อมูลซีรีส์และบันทึกความคืบหน้าล่าสุด"]};
+  const titles={tracker:["GMMTV <span>GL Series Tracker</span>","ติดตามซีรีส์ Girls’ Love (GL) ของ GMMTV ตั้งแต่เปิดตัวถึงวันออนแอร์"],calendar:["ปฏิทิน<span>ออนแอร์</span>","ดูวันเริ่มฉาย ตารางรายตอน และเรื่องที่รอยืนยันกำหนด"],admin:["จัดการ<span>ซีรีส์</span>","แก้ไขข้อมูลซีรีส์และบันทึกความคืบหน้าล่าสุด"]};
   document.querySelector("#page-title").innerHTML=titles[state.page][0];
   document.querySelector("#page-description").textContent=titles[state.page][1];
   document.querySelectorAll("button[data-view]").forEach(b=>{if(b.dataset.view===state.page)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
@@ -396,7 +411,7 @@ function drawForm(type,s,record,returnUpdates=false) {
   let fields="";
   if(type==="series") {
     const air=s?airInfo(s):null;
-    fields=input("ชื่อซีรีส์","name",s?.name,"required maxlength=160")+input("ชื่ออังกฤษ","english",s?.english,"maxlength=160")+input("ไลน์อัป","lineup",s?.lineup??state.lineup,"required maxlength=60 list=known-lineups")+'<datalist id="known-lineups">'+lineups().map(l=>'<option>'+esc(l)+'</option>').join("")+'</datalist>'+input("ผู้กำกับ","director",s?.director,"maxlength=200")+textarea("นักแสดงและบท (หนึ่งคนต่อบรรทัด)","cast",s?.cast)+input("จำนวนตอน","episodes",s?.episodes,"type=number min=1 max=999")+input("ช่องหรือแพลตฟอร์ม","channel",s?.channel,"maxlength=200")+input("ลิงก์รับชม (ถ้ามี)","watch_url",s?.watch_url,"type=url maxlength=1500")+select("สถานะออนแอร์","air_status",airStatuses,s?.air_status==="ended"||s?.air_status==="airing"?s.air_status:air?.status??"unknown")+input("วันที่เริ่มฉาย","air_date",s?.air_date||air?.date,"type=date")+input("ช่วงฉาย (เช่น ม.ค. 2027)","air_window",s?.air_window,"maxlength=100")+select("การเผยแพร่","published",{"false":"ฉบับร่าง","true":"เผยแพร่"},String(s?.published??false))+textarea("เรื่องย่อ","summary",s?.summary);
+    fields=input("ชื่อซีรีส์","name",s?.name,"required maxlength=160")+input("ชื่ออังกฤษ","english",s?.english,"maxlength=160")+input("ไลน์อัป","lineup",s?.lineup??state.lineup,"required maxlength=60 list=known-lineups")+'<datalist id="known-lineups">'+lineups().map(l=>'<option>'+esc(l)+'</option>').join("")+'</datalist>'+input("ผู้กำกับ","director",s?.director,"maxlength=200")+textarea("นักแสดงและบท (หนึ่งคนต่อบรรทัด)","cast",s?.cast)+input("จำนวนตอน","episodes",s?.episodes,"type=number min=1 max=999")+select("ตารางรายตอน","weekly_episodes",{"false":"เฉพาะวันเริ่มฉาย","true":"ฉายสัปดาห์ละ 1 ตอน"},String(s?.weekly_episodes??false))+input("ช่องหรือแพลตฟอร์ม","channel",s?.channel,"maxlength=200")+input("ลิงก์รับชม (ถ้ามี)","watch_url",s?.watch_url,"type=url maxlength=1500")+select("สถานะออนแอร์","air_status",airStatuses,s?.air_status==="ended"||s?.air_status==="airing"?s.air_status:air?.status??"unknown")+input("วันที่เริ่มฉาย","air_date",s?.air_date||air?.date,"type=date")+input("ช่วงฉาย (เช่น ม.ค. 2027)","air_window",s?.air_window,"maxlength=100")+select("การเผยแพร่","published",{"false":"ฉบับร่าง","true":"เผยแพร่"},String(s?.published??false))+textarea("เรื่องย่อ","summary",s?.summary);
   } else if(type==="update") {
     fields=select("ขั้นตอน","stage",updateStageOptions(s),record?.stage??"shoot")+'<label class="check-stage"><input type="checkbox" name="completed" '+(record?.state==="current"?"":"checked")+'> ทำขั้นตอนนี้แล้ว</label>'+input("วันที่ (ถ้ามี)","date",record?.date,"type=date")+input("คิวถ่าย (ถ้ามี)","queue",record?.queue,"type=number min=1 max=999")+textarea("รายละเอียด (ถ้ามี)","detail",record?.detail);
   } else {
@@ -408,7 +423,7 @@ function drawForm(type,s,record,returnUpdates=false) {
   if(!dialog.open) dialog.showModal();
 }
 const updateFields=["stage","state","date","queue","detail","url"];
-const seriesFields=["lineup","name","english","director","cast","episodes","air_status","air_date","air_window","channel","summary","watch_url"];
+const seriesFields=["lineup","name","english","director","cast","episodes","air_status","air_date","air_window","channel","summary","watch_url","weekly_episodes"];
 const sameFields=(a,b,fields)=>fields.every(k=>String(a[k]??"")===String(b[k]??""));
 const duplicateUpdateMessage="มีอัปเดตนี้อยู่แล้ว เปิดจัดการอัปเดตเพื่อแก้ไขรายการเดิม";
 function demoBackup() {
@@ -422,7 +437,7 @@ function demoBackup() {
     const sample=DEMO.series.find(e=>e.id===s.id);
     if(sample&&sameFields(sample,s,seriesFields)&&!updates.some(e=>e.series_id===s.id)&&!media.some(m=>m.series_id===s.id))return [];
     const values={id:s.id,lineup:s.lineup,name:s.name,air_status:"unknown"};
-    for (const field of seriesFields) if (!sample||!sameFields(sample,s,[field])) values[field]=s[field]??"";
+    for (const field of seriesFields) if (!sample||!sameFields(sample,s,[field])) values[field]=String(s[field]??"");
     return [values];
   });
   return {series,updates,media};
@@ -435,7 +450,7 @@ function writeDemo({type,id,values={},updateId,action="save"}) {
   } else if(type==="series") {
     const index=draft.series.findIndex(s=>s.id===id);
     const old=draft.series[index];
-    const record={...values,air_configured:true,published:values.published==="true",id:id||crypto.randomUUID()};
+    const record={...values,air_configured:true,weekly_episodes:values.weekly_episodes==="true",published:values.published==="true",id:id||crypto.randomUUID()};
     if(old)draft.series[index]=record;else draft.series.push(record);
   } else if(type==="update") {
     const index=draft.updates.findIndex(e=>e.id===updateId&&e.series_id===id);
@@ -468,6 +483,9 @@ async function submitEditor(form) {
   if(type==="update"){values.state=values.completed?"done":"current";delete values.completed;}
   if (type==="series") values.lineup=canonicalLineup(values.lineup);
   if(type==="series"&&(!values.name||!values.lineup)) { errorLabel.textContent="กรุณากรอกชื่อซีรีส์และไลน์อัป"; return; }
+  if(type==="series"&&values.weekly_episodes==="true"&&(!values.air_date||!values.episodes)) {
+    errorLabel.textContent="กรุณากรอกวันที่เริ่มฉายและจำนวนตอนเพื่อสร้างตารางรายสัปดาห์";return;
+  }
   if(type==="series"&&values.air_status==="scheduled"&&!values.air_date&&!values.air_window) { errorLabel.textContent="กรุณาระบุวันที่หรือช่วงฉาย"; return; }
   const button=form.querySelector("button[type=submit]");
   state.pending=true; button.disabled=true;
