@@ -261,16 +261,19 @@ function seriesRow(s) {
   const mobileOpen=state.mobile.has(s.id);
   const playback=seriesPlayback(s);
   const teaser=mediaFor(s.id).find(m=>m.type==="teaser");
+  const steps=stages.map(([key])=>stageInfo(s,key));
+  const latest=steps.findLastIndex(([style,,icon],index)=>index>0&&(style!=="none"||icon==="dash"));
   return '<div class="series'+(mobileOpen?' mobile-open':'')+'"><div class="series-info"><div class="series-copy"><span class="lineup-tag">'+esc(s.lineup)+'</span><button class="series-name" data-detail="'+esc(s.id)+'">'+esc(s.name)+'</button>'+launchBadge(s)+(teaser?'<span class="series-meta">'+dataLink(teaser.url,"ดูทีเซอร์")+'</span>':"")+'</div>'+seriesProgressBadge(s,playback)+'</div><button class="quiet mobile-toggle" data-mobile="'+esc(s.id)+'" aria-expanded="'+mobileOpen+'">'+(mobileOpen?"ซ่อนไทม์ไลน์":"ดูไทม์ไลน์")+'</button>'+stages.map(([key,label],i)=>{
-    const [style,text,icon]=stageInfo(s,key);
-    const connected=style==="done"&&i>0&&stageInfo(s,stages[i-1][0])[0]==="done";
+    const [style,text,icon]=steps[i];
+    const connected=style==="done"&&steps[i-1]?.[0]==="done";
     const watch=key==="air"&&playback?.url;
     const replay=watch&&playback.replay?" replay":"";
     const iconMarkup='<span class="stage-icon" data-icon="'+(watch?"play":icon)+'" aria-hidden="true"></span>';
     const control=watch
       ? '<a class="stage-button '+style+replay+'" href="'+esc(playback.url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(playback.aria)+'">'+iconMarkup+'</a>'
       : '<button type="button" class="stage-button '+style+'" data-stage="'+key+'" data-series="'+esc(s.id)+'" aria-label="'+esc(s.name+' · '+label+' · '+text)+'" aria-expanded="'+(current===key)+'">'+iconMarkup+'</button>';
-    return '<div class="stage-cell'+(connected?" connected":"")+(i===0?" stage-first":"")+(i===6?" stage-last":"")+'">'+control+'<span class="stage-mobile">'+label+'</span><span class="stage-caption '+style+replay+'">'+esc(replay?playback.label:text)+'</span></div>';
+    const caption=i===latest?'<span class="stage-caption '+style+replay+'">'+esc(replay?playback.label:text)+'</span>':"";
+    return '<div class="stage-cell'+(connected?" connected":"")+(i===0?" stage-first":"")+(i===6?" stage-last":"")+'">'+control+'<span class="stage-mobile">'+label+'</span>'+caption+'</div>';
   }).join("")+'</div>'+(current?'<div class="row-more"><h3>'+esc(stages.find(([k])=>k===current)[1])+' · '+esc(s.name)+'</h3>'+(current==="air"?airSummary(s):eventList(eventsFor(s.id,current)))+'</div>':"");
 }
 function sortedTimeline(seriesList) {
