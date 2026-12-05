@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { trackerApi } from "../server/tracker-api.ts";
+import { trackerApi } from "../server/tracker-api.js";
 
 const cookieName = "__Host-tracker-admin";
 const sessionSeconds = 8 * 60 * 60;

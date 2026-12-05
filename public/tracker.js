@@ -74,11 +74,17 @@ function syncConfig(data) {
   if (!lineups().includes(state.lineup)) state.lineup=lineups()[0];
   markConnection();
 }
+async function readTrackerResponse(response,fallback) {
+  let result;
+  try { result=await response.json(); }
+  catch { throw new Error("เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ (HTTP "+response.status+")"); }
+  if(!response.ok)throw new Error(result?.message||fallback);
+  return result;
+}
 async function refresh() {
   try {
     const res=await fetch("/api/tracker",{cache:"no-store"});
-    const result=await res.json();
-    if(!res.ok) throw new Error(result.message||"");
+    const result=await readTrackerResponse(res,"โหลดข้อมูลล่าสุดไม่สำเร็จ");
     syncConfig(result);
     render();
   } catch(error) {
@@ -486,8 +492,7 @@ function writeDemo({type,id,values={},updateId,action="save"}) {
 async function saveTracker(payload) {
   if(state.mode==="demo"){writeDemo(payload);return;}
   const res=await fetch("/api/tracker",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-  const result=await res.json();
-  if(!res.ok)throw new Error(result.message??"บันทึกไม่สำเร็จ");
+  const result=await readTrackerResponse(res,"บันทึกไม่สำเร็จ");
   if(payload.type==="series")state.lineup=payload.values.lineup;
   syncConfig(result);
 }
