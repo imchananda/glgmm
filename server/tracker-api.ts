@@ -8,7 +8,7 @@ export type TrackerEnv = {
 type RecordRow = Record<string, string | boolean>;
 type Table = "Series" | "Updates" | "Media" | "Lineups";
 const columns = {
-  Series: ["id","lineup","name","english","director","cast","episodes","air_status","air_date","air_window","channel","summary","published","watch_url"],
+  Series: ["id","lineup","name","english","director","cast","episodes","air_status","air_date","air_window","channel","summary","published","watch_url","air_configured"],
   Updates: ["id","series_id","stage","state","date","queue","detail","url","edited_at","edited_by","hidden"],
   Media: ["id","series_id","type","title","url","date"],
   Lineups: ["id","launch_date"],
@@ -16,7 +16,6 @@ const columns = {
 const tables = Object.keys(columns) as Table[];
 const googleTokenEndpoint = "https://oauth2.googleapis.com/token";
 const sheetScope = "https://www.googleapis.com/auth/spreadsheets";
-const dateLocal = new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Bangkok"});
 const canonicalLineup = (name:string) => name==="GMMTVNEXTGEN"?"GMMTVNEXT":name;
 const rowFields = {
   series: {lineup:60,name:160,english:160,director:200,cast:2000,episodes:3,air_status:20,air_date:10,air_window:100,channel:200,summary:2000,published:5,watch_url:1500},
@@ -94,6 +93,13 @@ async function initialize(api:SheetFetch,ids:SheetIds) {
   await api(":batchUpdate",{requests});
   return created;
 }
+function sheetText(key:string,value:string|boolean|number|undefined) {
+  if(["date","air_date","launch_date"].includes(key)&&typeof value==="number"&&Number.isFinite(value)) {
+    const date=new Date(Date.UTC(1899,11,30)+Math.floor(value)*86_400_000);
+    if(Number.isFinite(+date))return date.toISOString().slice(0,10);
+  }
+  return String(value??"");
+}
 async function getRows(api:SheetFetch,ids:SheetIds) {
   const available=tables.filter(t=>ids[t]!==undefined);
   const records:SheetRows={Series:[],Updates:[],Media:[],Lineups:[]};
@@ -104,9 +110,9 @@ async function getRows(api:SheetFetch,ids:SheetIds) {
   available.forEach((table,i)=>{
     const [header,...rows]=result.valueRanges[i]?.values??[];
     if(!header?.length) return;
-    assert(columns[table].every((name,j)=>header[j]===name||((name==="hidden"||name==="watch_url")&&!header[j])),"หัวตาราง "+table+" ไม่ตรงกับระบบ กรุณาใช้ชีตเปล่าสำหรับเริ่มต้น",409);
+    assert(columns[table].every((name,j)=>header[j]===name||((["hidden","watch_url","air_configured"].includes(name))&&!header[j])),"หัวตาราง "+table+" ไม่ตรงกับระบบ กรุณาใช้ชีตเปล่าสำหรับเริ่มต้น",409);
     records[table]=rows.map((r,index)=>Object.assign(
-      Object.fromEntries(columns[table].map((key,j)=>[key,key==="published"||key==="hidden"?String(r[j]).toLowerCase()==="true":key==="lineup"?canonicalLineup(String(r[j]??"")):String(r[j]??"")])),
+      Object.fromEntries(columns[table].map((key,j)=>[key,["published","hidden","air_configured"].includes(key)?String(r[j]).toLowerCase()==="true":key==="lineup"?canonicalLineup(String(r[j]??"")):sheetText(key,r[j])])),
       {_index:String(index+1)},
     )).filter(row=>row.id);
   });
@@ -155,10 +161,6 @@ function validateValues(type:MutationType,values:Record<string,unknown>) {
     assert(["pilot","teaser","trailer","other"].includes(payload.type)&&payload.url,"กรุณาระบุประเภทและลิงก์คลิป");
   }
   return payload;
-}
-function airingSummary(row:RecordRow) {
-  if(row.air_status==="postponed")return "เลื่อนฉาย";
-  return row.air_date||row.air_window||(row.air_status==="airing"?"กำลังออนแอร์":row.air_status==="ended"?"ฉายจบแล้ว":"ยังไม่ประกาศวันฉาย");
 }
 const duplicateUpdateMessage="มีอัปเดตนี้อยู่แล้ว เปิดจัดการอัปเดตเพื่อแก้ไขรายการเดิม";
 function sameUpdate(first:RecordRow,second:RecordRow) {
@@ -242,21 +244,18 @@ async function handleMutation(request:Request,api:SheetFetch,ids:SheetIds,rows:S
   const available=await initialize(api,ids);
   const requests:unknown[]=[];
   if(type==="series") {
-    const row:RecordRow={...values,id:previous?.id??crypto.randomUUID(),published:values.published==="true"};
+    const row:RecordRow={...values,id:previous?.id??crypto.randomUUID(),published:values.published==="true",air_configured:true};
     if(previous && !Object.hasOwn(body.values,"watch_url")) row.watch_url=previous.watch_url;
-    requests.push({updateCells:{start:{sheetId:available.Series,rowIndex:0,columnIndex:columns.Series.length-1},rows:[{values:cells(["watch_url"])}],fields:"userEnteredValue"}});
+    requests.push({updateCells:{start:{sheetId:available.Series,rowIndex:0,columnIndex:columns.Series.length-2},rows:[{values:cells(["watch_url","air_configured"])}],fields:"userEnteredValue"}});
     if(previous) {
       requests.push({updateCells:{start:{sheetId:available.Series,rowIndex:Number(previous._index),columnIndex:0},rows:[{values:valuesFor("Series",row)}],fields:"userEnteredValue"}});
-      if(["air_status","air_date","air_window"].some(k=>row[k]!==previous[k])) {
-        requests.push(append(available.Updates!,"Updates",{id:crypto.randomUUID(),series_id:row.id,stage:"air",state:"done",
-          date:dateLocal.format(new Date()),detail:airingSummary(previous)+" → "+airingSummary(row),edited_at:new Date().toISOString(),edited_by:"admin"}));
-      }
     } else requests.push(append(available.Series!,"Series",row));
   } else if(type==="update") {
     const old=rows.Updates.find(e=>e.id===body.updateId&&e.series_id===previous!.id);
     assert((!body.updateId&&action==="save")||old,"ไม่พบอัปเดตนี้",404);
     const row:RecordRow=action==="save"?{...values,series_id:previous!.id,id:old?.id??crypto.randomUUID(),hidden:old?.hidden??false}:{...old!,hidden:action==="hide"};
     assert(row.hidden||!rows.Updates.some(e=>!e.hidden&&e.id!==row.id&&sameUpdate(e,row)),duplicateUpdateMessage,409);
+    assert(action!=="save"||!["air","announce"].includes(String(row.stage)),"แก้วันที่เปิดตัวหรือข้อมูลออนแอร์จากฟอร์มของไลน์อัปหรือซีรีส์");
     const saved={...row,edited_at:new Date().toISOString(),edited_by:"admin"};
     if(old) {
       requests.push({updateCells:{start:{sheetId:available.Updates,rowIndex:0,columnIndex:columns.Updates.length-1},rows:[{values:cells(["hidden"])}],fields:"userEnteredValue"}});

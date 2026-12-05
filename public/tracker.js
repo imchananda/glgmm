@@ -31,6 +31,10 @@ const esc = value => String(value ?? "").replace(/[&<>"']/g,char=>({"&":"&amp;",
 const dateFormat = new Intl.DateTimeFormat("th-TH-u-ca-gregory",{timeZone:"UTC",day:"numeric",month:"short",year:"numeric"});
 const shortFormat = new Intl.DateTimeFormat("th-TH-u-ca-gregory",{timeZone:"UTC",day:"numeric",month:"short"});
 const bangkokDate = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit"});
+function todayInBangkok(now=new Date()) {
+  const {year,month,day}=Object.fromEntries(bangkokDate.formatToParts(now).map(({type,value})=>[type,value]));
+  return year+"-"+month+"-"+day;
+}
 function dateText(date,short=false) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date??"")) return "";
   const parsed = new Date(date+"T00:00:00Z");
@@ -96,14 +100,16 @@ function eventsFor(id,stage,includeHidden=false) {
 function stageInfo(series,stage) {
   const latest=eventsFor(series.id,stage)[0];
   if(stage==="air") {
-    if (series.air_status==="airing") return ["current","กำลังฉาย","▶"];
-    if (series.air_status==="ended") return ["done","ฉายจบ","✓"];
-    if (series.air_status==="postponed") return ["none","เลื่อนฉาย","–"];
-    if (series.air_status==="scheduled") return ["planned",dateText(series.air_date,true)||"มีกำหนด","▣"];
+    const {status,date}=airInfo(series);
+    if(status==="airing")return ["current","กำลังฉาย","▶"];
+    if(status==="ended")return ["done","ฉายจบ","✓"];
+    if(status==="postponed")return ["none","เลื่อนฉาย","–"];
+    if(status==="scheduled")return ["planned",dateText(date,true)||"มีกำหนด","▣"];
+    return ["none","รออัปเดต","·"];
   }
   if(stage==="announce") {
     const launch=state.data.lineups?.find(item=>item.id===series.lineup)?.launch_date;
-    return dayNumber(launch)!==null&&launch<=bangkokDate.format(new Date())?["done",dateText(launch,true),"✓"]:["none","รอตั้งวัน","·"];
+    return dayNumber(launch)!==null&&launch<=todayInBangkok()?["done",dateText(launch,true),"✓"]:["none","รอตั้งวัน","·"];
   }
   if (!latest) return ["none","รออัปเดต","·"];
   return [latest.state,latest.queue&&stage==="shoot"?"Q"+latest.queue:episodeStates[latest.state],latest.state==="done"?"✓":"•"];
@@ -114,21 +120,26 @@ function production(s) {
   if(newest?.stage==="shoot") return newest.queue?"พบอัปเดตถึง Q"+newest.queue:"กำลังถ่ายทำ";
   return newest ? stages.find(([k])=>k===newest.stage)?.[1] ?? "" : "รออัปเดตการผลิต";
 }
-function inAir(s) { return ["scheduled","airing","ended"].includes(s.air_status); }
-function airChecklist(series) {
-  return eventsFor(series.id,"air").filter(event=>!String(event.detail??"").includes(" → "));
-}
-function airStepDone(series) {
-  return airChecklist(series).some(event=>event.state==="done");
+function airInfo(series,today=todayInBangkok()) {
+  let status=series.air_status||"unknown";
+  if(status==="postponed")return {status,date:""};
+  let date=dayNumber(series.air_date)===null?"":series.air_date;
+  if(!series.air_configured&&(!date||status==="unknown")) {
+    const history=eventsFor(series.id,"air").filter(event=>event.state==="done"&&!String(event.detail??"").includes(" → "));
+    const legacyDate=history.map(event=>event.date).filter(value=>dayNumber(value)!==null).sort()[0];
+    date=date||legacyDate||"";
+    if(status==="unknown"&&history.length)status="airing";
+  }
+  if(date>today||(status==="unknown"&&date))status="scheduled";
+  return {status,date};
 }
 function hasAired(series) {
-  return ["airing","ended"].includes(series.air_status)||(series.air_status!=="postponed"&&airStepDone(series));
+  return ["airing","ended"].includes(airInfo(series).status);
 }
 const filters={
   all:()=>true,
   shoot:s=>!hasAired(s)&&eventsFor(s.id,"shoot").length>0&&!eventsFor(s.id,"wrap").some(event=>event.state==="done"),
-  waiting:s=>!hasAired(s)&&(s.air_status==="scheduled"||eventsFor(s.id,"wrap").some(event=>event.state==="done")||
-    (s.air_status!=="postponed"&&(dayNumber(s.air_date)!==null||airChecklist(s).some(event=>dayNumber(event.date)!==null)))),
+  waiting:s=>!hasAired(s)&&(airInfo(s).status==="scheduled"||stageInfo(s,"wrap")[0]==="done"),
   airing:hasAired
 };
 const metricDefs=[["all","ซีรีส์ทั้งหมด","▦"],["shoot","กำลังถ่ายทำ","Q"],["waiting","รอออนแอร์","▣"],["airing","ออนแอร์แล้ว","▶"]];
@@ -144,20 +155,23 @@ function mediaLinks(id) {
   return media.length?media.map(m=>'<li>'+dataLink(m.url,m.title||mediaTypes[m.type])+(m.date?" · "+esc(dateText(m.date)):"")+'</li>').join(""):"<li>ยังไม่มีลิงก์คลิป</li>";
 }
 function airText(s) {
-  if(s.air_status==="unknown"||s.air_status==="postponed") return airStatuses[s.air_status];
-  return dateText(s.air_date)||s.air_window||airStatuses[s.air_status]||airStatuses.unknown;
+  const {status,date}=airInfo(s);
+  if(status==="postponed")return airStatuses.postponed;
+  return dateText(date)||s.air_window||airStatuses[status]||airStatuses.unknown;
 }
 function dayNumber(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value??"")) return null;
   const date=new Date(value+"T00:00:00Z");
   return Number.isNaN(+date)||date.toISOString().slice(0,10)!==value?null:+date/86_400_000;
 }
-function airTiming(series,today=dayNumber(bangkokDate.format(new Date()))) {
-  if (["airing","ended"].includes(series.air_status)) return null;
+function airTiming(series,today=todayInBangkok()) {
+  const {status,date}=airInfo(series,today);
+  if(status==="airing"||status==="ended")return null;
+  const day=dayNumber(today);
   const announced=dayNumber(state.data.lineups?.find(item=>item.id===series.lineup)?.launch_date);
-  const starts=series.air_status==="scheduled"?dayNumber(series.air_date):null;
-  const elapsed=announced===null?null:today-announced;
-  const remaining=starts===null?null:starts-today;
+  const starts=status==="scheduled"?dayNumber(date):null;
+  const elapsed=announced===null||announced>day?null:day-announced;
+  const remaining=starts===null?null:starts-day;
   const total=announced!==null&&starts!==null&&starts>=announced?starts-announced:null;
   return {elapsed,remaining,total};
 }
@@ -181,12 +195,10 @@ function airClock(series,detailed=false) {
 function launchBadge(series) {
   const launch=state.data.lineups?.find(item=>item.id===series.lineup)?.launch_date;
   if(dayNumber(launch)===null)return '<span class="launch-badge"><small>รอตั้งวันเปิดตัวไลน์อัป</small></span>';
-  const today=bangkokDate.format(new Date());
-  const eventDate=airChecklist(series).map(event=>event.date).filter(date=>dayNumber(date)!==null).sort()[0];
-  const premiere=dayNumber(series.air_date)!==null?series.air_date:eventDate;
-  const aired=hasAired(series);
-  if(aired&&!premiere)return '<span class="launch-badge"><small>รอวันที่เริ่มออนแอร์</small></span>';
-  const stopped=aired&&premiere<=today;
+  const today=todayInBangkok();
+  const {status,date:premiere}=airInfo(series,today);
+  const stopped=status==="airing"||status==="ended";
+  if(stopped&&!premiere)return '<span class="launch-badge"><small>รอวันที่เริ่มออนแอร์</small></span>';
   const finish=stopped?premiere:today;
   if(finish<launch)return '<span class="launch-badge"><small>ตรวจสอบวันเปิดตัวและวันฉาย</small></span>';
   const rangeLabel="จาก "+dateText(launch)+" ถึง "+dateText(finish)+(stopped?" (วันเริ่มออนแอร์)":" (วันนี้)");
@@ -199,7 +211,7 @@ function launchBadge(series) {
   };
   if(anchor(months)>end)months--;
   const quantities=[[Math.floor(months/12),"ปี"],[months%12,"เดือน"],[(end-anchor(months))/86400000,"วัน"]];
-  return '<span class="launch-badge '+(stopped?"launch-finished":"launch-running")+'"><span class="pixel-clock" role="img" aria-label="'+rangeLabel+'" title="'+rangeLabel+'"></span><span>'+quantities.filter(([n])=>n||quantities.every(([value])=>!value)).map(([n,unit])=>'<b>'+n+'</b> '+unit).join(' ')+'</span></span>';
+  return '<span class="launch-badge '+(stopped?"launch-finished":"launch-running")+'"><span class="pixel-clock" role="img" aria-label="'+rangeLabel+'" title="'+rangeLabel+'"></span><span>'+quantities.filter(([n,unit])=>n||(unit==="วัน"&&finish===launch)).map(([n,unit])=>'<b>'+n+'</b> '+unit).join(' ')+'</span></span>';
 }
 view.addEventListener("submit",async event=>{
   if(!event.target.matches("[data-lineup-settings]"))return;
@@ -223,13 +235,13 @@ function seriesProgressBadge(series) {
       : '<span class="mobile-progress air">'+icon+'<strong>ออนแอร์แล้ว</strong></span>';
   }
   const step=[...stages].reverse().find(([key])=>key!=="air"&&stageInfo(series,key)[0]!=="none");
-  const air=airStatuses[series.air_status];
-  const hasAir=air&&series.air_status!=="unknown";
+  const {status,date}=airInfo(series);
+  const hasAir=status!=="unknown";
   const [key,label,glyph]=step??["","รออัปเดต","…"];
   const shot=key==="shoot"?eventsFor(series.id,"shoot")[0]:null;
-  const title=hasAir?air:key==="announce"?"เปิดตัวแล้ว":key==="wrap"?"ปิดกล้องแล้ว":label;
-  const detail=hasAir?(series.air_status==="scheduled"?dateText(series.air_date,true)||series.air_window:""):shot?.queue?"Q"+shot.queue:"";
-  const theme=hasAir?(series.air_status==="scheduled"?"planned":"air"):key==="shoot"?"shoot":"";
+  const title=hasAir?airStatuses[status]:key==="announce"?"เปิดตัวแล้ว":key==="wrap"?"ปิดกล้องแล้ว":label;
+  const detail=hasAir?(status==="scheduled"?dateText(date,true)||series.air_window:""):shot?.queue?"Q"+shot.queue:"";
+  const theme=hasAir?(status==="scheduled"?"planned":"air"):key==="shoot"?"shoot":"";
   return '<span class="mobile-progress '+theme+'"><i aria-hidden="true">'+(hasAir?"▶":glyph)+'</i><span><strong>'+esc(title)+'</strong>'+(detail?'<small>'+esc(detail)+'</small>':'')+'</span></span>';
 }
 function seriesRow(s) {
@@ -240,13 +252,11 @@ function seriesRow(s) {
     const [style,text,icon]=stageInfo(s,key);
     const connected=style==="done"&&i>0&&stageInfo(s,stages[i-1][0])[0]==="done";
     return '<div class="stage-cell'+(connected?" connected":"")+(i===0?" stage-first":"")+(i===6?" stage-last":"")+'"><button type="button" class="stage-button '+style+'" data-stage="'+key+'" data-series="'+esc(s.id)+'" aria-label="'+esc(s.name+' · '+label+' · '+text)+'" aria-expanded="'+(current===key)+'">'+icon+'</button><span class="stage-mobile">'+label+'</span><span class="stage-caption '+style+'">'+esc(text)+'</span></div>';
-  }).join("")+'</div>'+(current?'<div class="row-more"><h3>'+esc(stages.find(([k])=>k===current)[1])+' · '+esc(s.name)+'</h3>'+(current==="air"?'<p>'+esc(airStatuses[s.air_status]??airStatuses.unknown)+(inAir(s)?' · '+esc(airText(s)):'')+'</p>':'')+eventList(eventsFor(s.id,current))+'</div>':"");
+  }).join("")+'</div>'+(current?'<div class="row-more"><h3>'+esc(stages.find(([k])=>k===current)[1])+' · '+esc(s.name)+'</h3>'+(current==="air"?airSummary(s):eventList(eventsFor(s.id,current)))+'</div>':"");
 }
 function seriesSortRank(series) {
-  if(series.air_status==="ended")return 2;
-  const finished=series.air_status!=="postponed"&&airStepDone(series);
-  if(finished)return 2;
-  return series.air_status==="airing"?1:0;
+  const status=airInfo(series).status;
+  return status==="ended"?2:status==="airing"?1:0;
 }
 function compareSeriesProgress(a,b) {return seriesSortRank(a)-seriesSortRank(b);}
 function trackerUI() {
@@ -283,25 +293,24 @@ function calendarRows(items) {
   return items.map(s=>'<div class="calendar-release"><span class="calendar-release-date">'+esc(airText(s))+'</span><button class="series-name" data-detail="'+esc(s.id)+'">'+esc(s.name)+'</button>'+airClock(s)+'</div>').join("");
 }
 function calendarUI() {
-  const today=bangkokDate.format(new Date());
+  const today=todayInBangkok();
   const month=state.calendarMonth??today.slice(0,7);
   const {offset,days}=monthLayout(month);
   const dateMap=new Map();
-  const dated=[];
   const waiting=[];
-  for (const series of publicSeries()) {
-    if (!inAir(series)||dayNumber(series.air_date)===null) {
+  for(const series of publicSeries()) {
+    const {date}=airInfo(series,today);
+    if(!date) {
       waiting.push(series);
       continue;
     }
-    dated.push(series);
-    const releases=dateMap.get(series.air_date)??[];
+    const releases=dateMap.get(date)??[];
     releases.push(series);
-    dateMap.set(series.air_date,releases);
+    dateMap.set(date,releases);
   }
-  dated.sort((a,b)=>a.air_date.localeCompare(b.air_date));
-  const visible=state.calendarDay?dateMap.get(state.calendarDay)??[]:dated.filter(s=>s.air_date.startsWith(month+"-"));
-  const next=dated.find(s=>s.air_date.slice(0,7)>month)?.air_date;
+  const dates=[...dateMap.keys()].sort();
+  const visible=state.calendarDay?dateMap.get(state.calendarDay)??[]:dates.filter(date=>date.startsWith(month+"-")).flatMap(date=>dateMap.get(date));
+  const next=dates.find(date=>date.slice(0,7)>month);
   const cells=Array.from({length:offset+days},(_,index)=>{
     if(index<offset)return '<span class="calendar-gap" aria-hidden="true"></span>';
     const date=month+"-"+String(index-offset+1).padStart(2,"0");
@@ -317,7 +326,7 @@ function adminUI() {
   const lineupForm='<form class="lineup-settings" data-lineup-settings><label for="lineup-date">วันเปิดตัว '+esc(state.lineup)+'</label><input id="lineup-date" name="launch_date" type="date" value="'+esc(launch)+'" required><button class="ctrl primary">บันทึกวันเปิดตัว</button></form>';
   const backup=state.mode==="sheets"?demoBackup():null;
   const importAction=backup?.series.length?'<div class="list-section backup-actions"><span>พบข้อมูลที่คุณกรอกในโหมดทดลอง '+backup.series.length+' เรื่อง</span><button class="ctrl" data-import-demo>ย้ายไป Google Sheets เป็นฉบับร่าง</button></div>':"";
-  return '<div class="panel">'+importAction+lineupForm+'<div class="toolbar"><h2 class="panel-title">จัดการซีรีส์</h2><div class="group">'+lineupSelect()+'<button class="ctrl primary" data-form="series">+ เพิ่มซีรีส์</button></div></div><div class="list-section">'+(series.map(s=>'<div class="list-row"><div><button class="series-name" data-detail="'+esc(s.id)+'">'+esc(s.name)+'</button><small>'+(s.published?"เผยแพร่แล้ว":"ฉบับร่าง")+' · '+esc(airStatuses[s.air_status]||airStatuses.unknown)+'</small></div><div class="group"><button class="ctrl" data-form="series" data-id="'+esc(s.id)+'">แก้ไข</button><button class="ctrl" data-form="media" data-id="'+esc(s.id)+'">+ คลิป</button><button class="ctrl" data-manage-updates="'+esc(s.id)+'">จัดการอัปเดต</button><button class="ctrl primary" data-form="update" data-id="'+esc(s.id)+'">+ อัปเดต</button></div></div>').join("")||'<p>ยังไม่มีซีรีส์ในไลน์อัป</p>')+'</div></div>';
+  return '<div class="panel">'+importAction+lineupForm+'<div class="toolbar"><h2 class="panel-title">จัดการซีรีส์</h2><div class="group">'+lineupSelect()+'<button class="ctrl primary" data-form="series">+ เพิ่มซีรีส์</button></div></div><div class="list-section">'+(series.map(s=>'<div class="list-row"><div><button class="series-name" data-detail="'+esc(s.id)+'">'+esc(s.name)+'</button><small>'+(s.published?"เผยแพร่แล้ว":"ฉบับร่าง")+' · '+esc(airStatuses[airInfo(s).status])+'</small></div><div class="group"><button class="ctrl" data-form="series" data-id="'+esc(s.id)+'">แก้ข้อมูลซีรีส์</button><button class="ctrl" data-form="media" data-id="'+esc(s.id)+'">+ คลิป</button><button class="ctrl" data-manage-updates="'+esc(s.id)+'">ความคืบหน้าการผลิต</button></div></div>').join("")||'<p>ยังไม่มีซีรีส์ในไลน์อัป</p>')+'</div></div>';
 }
 function render() {
   document.body.dataset.page=state.page;
@@ -327,9 +336,20 @@ function render() {
   document.querySelectorAll("button[data-view]").forEach(b=>{if(b.dataset.view===state.page)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
   view.innerHTML=state.data?{tracker:trackerUI,calendar:calendarUI,admin:adminUI}[state.page]():state.mode==="error"?'<button class="ctrl" data-refresh>ลองโหลดอีกครั้ง</button>':"";
 }
+function airSummary(series) {
+  const status=airStatuses[airInfo(series).status];
+  const date=airText(series);
+  return '<p>'+esc(status)+(date!==status?' · '+esc(date):'')+'</p>';
+}
+function seriesHistory(series) {
+  const entries=stages.filter(([stage])=>stage!=="air").flatMap(([stage])=>eventsFor(series.id,stage));
+  const {status,date}=airInfo(series);
+  if(status!=="unknown")entries.push({stage:"air",date,detail:airStatuses[status]});
+  return eventList(entries);
+}
 function drawDetail(s) {
   if (!s) return;
-  dialog.innerHTML='<header><div><span class="lineup-tag">'+esc(s.lineup)+'</span><h2 id="detail-title">'+esc(s.name)+'</h2>'+(s.english?'<p>'+esc(s.english)+'</p>':"")+'</div><button class="ctrl" data-close>ปิด</button></header><section><div class="detail-grid"><div><b>ผู้กำกับ</b>'+esc(s.director||"ยังไม่ประกาศ")+'</div><div><b>จำนวนตอน</b>'+esc(s.episodes?s.episodes+" ตอน":"ยังไม่ประกาศ")+'</div><div><b>ออนแอร์</b>'+esc(airText(s))+airClock(s,true)+'</div><div><b>ช่องทางรับชม</b>'+esc(s.channel||"ยังไม่ประกาศ")+'</div><div class="span-two"><b>นักแสดง</b>'+esc(s.cast||"ยังไม่ประกาศ").replace(/\n/g,"<br>")+'</div></div>'+(s.summary?'<h3>เรื่องย่อ</h3><p>'+esc(s.summary)+'</p>':"")+'<h3>คลิป</h3><ul class="events">'+mediaLinks(s.id)+'</ul><h3>ประวัติความคืบหน้า</h3>'+eventList(stages.flatMap(([key])=>eventsFor(s.id,key)))+'</section>';
+  dialog.innerHTML='<header><div><span class="lineup-tag">'+esc(s.lineup)+'</span><h2 id="detail-title">'+esc(s.name)+'</h2>'+(s.english?'<p>'+esc(s.english)+'</p>':"")+'</div><button class="ctrl" data-close>ปิด</button></header><section><div class="detail-grid"><div><b>ผู้กำกับ</b>'+esc(s.director||"ยังไม่ประกาศ")+'</div><div><b>จำนวนตอน</b>'+esc(s.episodes?s.episodes+" ตอน":"ยังไม่ประกาศ")+'</div><div><b>ออนแอร์</b>'+esc(airText(s))+airClock(s,true)+'</div><div><b>ช่องทางรับชม</b>'+esc(s.channel||"ยังไม่ประกาศ")+'</div><div class="span-two"><b>นักแสดง</b>'+esc(s.cast||"ยังไม่ประกาศ").replace(/\n/g,"<br>")+'</div></div>'+(s.summary?'<h3>เรื่องย่อ</h3><p>'+esc(s.summary)+'</p>':"")+'<h3>คลิป</h3><ul class="events">'+mediaLinks(s.id)+'</ul><h3>ประวัติความคืบหน้า</h3>'+seriesHistory(s)+'</section>';
   if(!dialog.open) dialog.showModal();
 }
 function input(label,name,value="",options="") {
@@ -341,17 +361,17 @@ function select(label,name,items,selected) {
 function textarea(label,name,value="") { return '<label class="span-two"><span>'+label+'</span><textarea name="'+name+'" maxlength="2000">'+esc(value)+'</textarea></label>'; }
 function drawUpdateManager(s,message="") {
   if(!s)return;
-  const rows=eventsFor(s.id,null,true).map(e=>{
+  const rows=eventsFor(s.id,null,true).filter(e=>e.stage!=="air"&&e.stage!=="announce").map(e=>{
     const stage=stages.find(([key])=>key===e.stage)?.[1]??"อัปเดต";
     const summary=stage+(e.queue?" · Q"+e.queue:"");
     return '<article class="update-manage-row"><div><small>'+esc(dateText(e.date))+(e.hidden?' · ซ่อนแล้ว':'')+'</small><strong>'+esc(summary)+'</strong>'+(e.detail?'<p>'+esc(e.detail)+'</p>':"")+'</div><div class="update-manage-actions"><button class="ctrl" data-form="update" data-id="'+esc(s.id)+'" data-update-id="'+esc(e.id)+'">แก้ไข</button><button class="ctrl" data-update-visibility="'+(e.hidden?"restore":"hide")+'" data-id="'+esc(s.id)+'" data-update-id="'+esc(e.id)+'">'+(e.hidden?"แสดงอีกครั้ง":"ซ่อน")+'</button></div></article>';
   }).join("");
-  dialog.innerHTML='<header><h2 id="detail-title">จัดการอัปเดต · '+esc(s.name)+'</h2><button class="ctrl" data-close>ปิด</button></header><section><div class="update-manage-actions"><button class="ctrl primary" data-form="update" data-id="'+esc(s.id)+'" data-return-updates>+ เพิ่มอัปเดต</button></div><p id="updates-message" role="status">'+esc(message)+'</p>'+(rows||'<p>ยังไม่มีอัปเดต</p>')+'</section>';
+  dialog.innerHTML='<header><h2 id="detail-title">ความคืบหน้าการผลิต · '+esc(s.name)+'</h2><button class="ctrl" data-close>ปิด</button></header><section><div class="update-manage-actions"><button class="ctrl primary" data-form="update" data-id="'+esc(s.id)+'" data-return-updates>+ เพิ่มอัปเดต</button></div><p id="updates-message" role="status">'+esc(message)+'</p>'+(rows||'<p>ยังไม่มีอัปเดต</p>')+'</section>';
   if(!dialog.open) dialog.showModal();
 }
 function updateStageOptions(series) {
   const updates=eventsFor(series.id);
-  return Object.fromEntries(stages.filter(([key])=>key!=="announce").map(([key,label])=>{
+  return Object.fromEntries(stages.filter(([key])=>key!=="announce"&&key!=="air").map(([key,label])=>{
     const records=updates.filter(event=>event.stage===key);
     if(key==="shoot"){
       const queue=records.reduce((latest,event)=>Math.max(latest,Number(event.queue)||0),0);
@@ -363,7 +383,8 @@ function updateStageOptions(series) {
 function drawForm(type,s,record,returnUpdates=false) {
   let fields="";
   if(type==="series") {
-    fields=input("ชื่อซีรีส์","name",s?.name,"required maxlength=160")+input("ชื่ออังกฤษ","english",s?.english,"maxlength=160")+input("ไลน์อัป","lineup",s?.lineup??state.lineup,"required maxlength=60 list=known-lineups")+'<datalist id="known-lineups">'+lineups().map(l=>'<option>'+esc(l)+'</option>').join("")+'</datalist>'+input("ผู้กำกับ","director",s?.director,"maxlength=200")+textarea("นักแสดงและบท (หนึ่งคนต่อบรรทัด)","cast",s?.cast)+input("จำนวนตอน","episodes",s?.episodes,"type=number min=1 max=999")+input("ช่องหรือแพลตฟอร์ม","channel",s?.channel,"maxlength=200")+input("ลิงก์รับชม (ถ้ามี)","watch_url",s?.watch_url,"type=url maxlength=1500")+select("สถานะออนแอร์","air_status",airStatuses,s?.air_status??"unknown")+input("วันที่เริ่มฉาย","air_date",s?.air_date,"type=date")+input("ช่วงฉาย (เช่น ม.ค. 2027)","air_window",s?.air_window,"maxlength=100")+select("การเผยแพร่","published",{"false":"ฉบับร่าง","true":"เผยแพร่"},String(s?.published??false))+textarea("เรื่องย่อ","summary",s?.summary);
+    const air=s?airInfo(s):null;
+    fields=input("ชื่อซีรีส์","name",s?.name,"required maxlength=160")+input("ชื่ออังกฤษ","english",s?.english,"maxlength=160")+input("ไลน์อัป","lineup",s?.lineup??state.lineup,"required maxlength=60 list=known-lineups")+'<datalist id="known-lineups">'+lineups().map(l=>'<option>'+esc(l)+'</option>').join("")+'</datalist>'+input("ผู้กำกับ","director",s?.director,"maxlength=200")+textarea("นักแสดงและบท (หนึ่งคนต่อบรรทัด)","cast",s?.cast)+input("จำนวนตอน","episodes",s?.episodes,"type=number min=1 max=999")+input("ช่องหรือแพลตฟอร์ม","channel",s?.channel,"maxlength=200")+input("ลิงก์รับชม (ถ้ามี)","watch_url",s?.watch_url,"type=url maxlength=1500")+select("สถานะออนแอร์","air_status",airStatuses,s?.air_status==="ended"||s?.air_status==="airing"?s.air_status:air?.status??"unknown")+input("วันที่เริ่มฉาย","air_date",s?.air_date||air?.date,"type=date")+input("ช่วงฉาย (เช่น ม.ค. 2027)","air_window",s?.air_window,"maxlength=100")+select("การเผยแพร่","published",{"false":"ฉบับร่าง","true":"เผยแพร่"},String(s?.published??false))+textarea("เรื่องย่อ","summary",s?.summary);
   } else if(type==="update") {
     fields=select("ขั้นตอน","stage",updateStageOptions(s),record?.stage??"shoot")+'<label class="check-stage"><input type="checkbox" name="completed" '+(record?.state==="current"?"":"checked")+'> ทำขั้นตอนนี้แล้ว</label>'+input("วันที่ (ถ้ามี)","date",record?.date,"type=date")+input("คิวถ่าย (ถ้ามี)","queue",record?.queue,"type=number min=1 max=999")+textarea("รายละเอียด (ถ้ามี)","detail",record?.detail);
   } else {
@@ -402,13 +423,8 @@ function writeDemo({type,id,values={},updateId,action="save"}) {
   } else if(type==="series") {
     const index=draft.series.findIndex(s=>s.id===id);
     const old=draft.series[index];
-    const record={...values,published:values.published==="true",id:id||crypto.randomUUID()};
-    if (old) {
-      if (["air_status","air_date","air_window"].some(key=>old[key]!==record[key])) {
-        draft.updates.push({id:crypto.randomUUID(),series_id:id,stage:"air",state:"done",date:bangkokDate.format(new Date()),detail:airText(old)+" → "+airText(record)});
-      }
-      draft.series[index]=record;
-    } else draft.series.push(record);
+    const record={...values,air_configured:true,published:values.published==="true",id:id||crypto.randomUUID()};
+    if(old)draft.series[index]=record;else draft.series.push(record);
   } else if(type==="update") {
     const index=draft.updates.findIndex(e=>e.id===updateId&&e.series_id===id);
     const old=draft.updates[index];
@@ -478,7 +494,7 @@ async function importDemo(button) {
 }
 function calendarAction(button) {
   const {calDay,calStep,calJump,calToday,calClear}=button.dataset;
-  const today=bangkokDate.format(new Date());
+  const today=todayInBangkok();
   let focus;
   if (calStep) {
     state.calendarMonth=shiftMonth(state.calendarMonth??today.slice(0,7),Number(calStep));
@@ -528,9 +544,9 @@ dialog.addEventListener("submit",event=>{event.preventDefault();submitEditor(eve
 dialog.addEventListener("cancel",event=>{if(state.pending)event.preventDefault();});
 if(location.hash==="#admin"||location.hash==="#calendar")state.page=location.hash.slice(1);
 markConnection();render();refresh();
-let displayedDay=bangkokDate.format(new Date());
-setInterval(()=>{
-  const today=bangkokDate.format(new Date());
+let displayedDay=todayInBangkok();
+function updateDisplayedDay() {
+  const today=todayInBangkok();
   if (today===displayedDay) return;
   displayedDay=today;
   if((state.page==="calendar"||state.page==="tracker")&&state.data)render();
@@ -538,4 +554,9 @@ setInterval(()=>{
     const series=state.data?.series.find(item=>item.id===clock.dataset.airClock);
     if(series) clock.innerHTML=airClockText(series,Object.hasOwn(clock.dataset,"detailed"));
   }
-},60_000);
+}
+setInterval(updateDisplayedDay,60_000);
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible")updateDisplayedDay();
+});
+window.addEventListener("pageshow",updateDisplayedDay);
