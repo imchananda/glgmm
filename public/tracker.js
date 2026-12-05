@@ -240,12 +240,12 @@ function seriesProgressBadge(series,playback) {
     if(!playback.url)return '<span class="mobile-progress air">'+icon+'<strong>'+(playback.replay?"ฉายจบแล้ว":"กำลังฉาย")+'</strong></span>';
     return '<a class="mobile-progress watch-link'+(playback.replay?' replay':'')+'" href="'+esc(playback.url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(playback.aria)+'">'+icon+'<strong>'+playback.label+'</strong></a>';
   }
-  const step=[...stages].reverse().find(([key])=>key!=="air"&&stageInfo(series,key)[0]!=="none");
+  const step=[...stages].reverse().find(([key])=>key!=="air"&&key!=="announce"&&stageInfo(series,key)[0]!=="none");
   const {status,date}=airInfo(series);
   const hasAir=status!=="unknown";
   const [key,label,glyph]=step??["","รออัปเดต","…"];
   const shot=key==="shoot"?eventsFor(series.id,"shoot")[0]:null;
-  const title=hasAir?airStatuses[status]:key==="announce"?"เปิดตัวแล้ว":key==="wrap"?"ปิดกล้องแล้ว":label;
+  const title=hasAir?airStatuses[status]:key==="wrap"?"ปิดกล้องแล้ว":label;
   const detail=hasAir?(status==="scheduled"?dateText(date,true)||series.air_window:""):shot?.queue?"Q"+shot.queue:"";
   const theme=hasAir?(status==="scheduled"?"planned":"air"):key==="shoot"?"shoot":"";
   return '<span class="mobile-progress '+theme+'"><i aria-hidden="true">'+(hasAir?"▶":glyph)+'</i><span><strong>'+esc(title)+'</strong>'+(detail?'<small>'+esc(detail)+'</small>':'')+'</span></span>';
