@@ -101,18 +101,18 @@ function stageInfo(series,stage) {
   const latest=eventsFor(series.id,stage)[0];
   if(stage==="air") {
     const {status,date}=airInfo(series);
-    if(status==="airing")return ["current","กำลังฉาย","▶"];
-    if(status==="ended")return ["done","ฉายจบแล้ว","✓"];
-    if(status==="postponed")return ["none","เลื่อนฉาย","–"];
-    if(status==="scheduled")return ["planned",dateText(date,true)||"มีกำหนด","▣"];
-    return ["none","รออัปเดต","·"];
+    if(status==="airing")return ["current","กำลังฉาย","play"];
+    if(status==="ended")return ["done","ฉายจบแล้ว","check"];
+    if(status==="postponed")return ["none","เลื่อนฉาย","dash"];
+    if(status==="scheduled")return ["planned",dateText(date,true)||"มีกำหนด","calendar"];
+    return ["none","รออัปเดต","waiting"];
   }
   if(stage==="announce") {
     const launch=state.data.lineups?.find(item=>item.id===series.lineup)?.launch_date;
-    return dayNumber(launch)!==null&&launch<=todayInBangkok()?["done",dateText(launch,true),"✓"]:["none","รอตั้งวัน","·"];
+    return dayNumber(launch)!==null&&launch<=todayInBangkok()?["done",dateText(launch,true),"check"]:["none","รอตั้งวัน","waiting"];
   }
-  if (!latest) return ["none","รออัปเดต","·"];
-  return [latest.state,latest.queue&&stage==="shoot"?"Q"+latest.queue:episodeStates[latest.state],latest.state==="done"?"✓":"•"];
+  if (!latest) return ["none","รออัปเดต","waiting"];
+  return [latest.state,latest.queue&&stage==="shoot"?"Q"+latest.queue:episodeStates[latest.state],latest.state==="done"?"check":stage==="shoot"?"camera":"hourglass"];
 }
 function production(s) {
   if(stageInfo(s,"wrap")[0]==="done") return "ปิดกล้องแล้ว";
@@ -260,9 +260,10 @@ function seriesRow(s) {
     const connected=style==="done"&&i>0&&stageInfo(s,stages[i-1][0])[0]==="done";
     const watch=key==="air"&&playback?.url;
     const replay=watch&&playback.replay?" replay":"";
+    const iconMarkup='<span class="stage-icon" data-icon="'+(watch?"play":icon)+'" aria-hidden="true"></span>';
     const control=watch
-      ? '<a class="stage-button '+style+replay+'" href="'+esc(playback.url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(playback.aria)+'"><span aria-hidden="true">▶</span></a>'
-      : '<button type="button" class="stage-button '+style+'" data-stage="'+key+'" data-series="'+esc(s.id)+'" aria-label="'+esc(s.name+' · '+label+' · '+text)+'" aria-expanded="'+(current===key)+'">'+icon+'</button>';
+      ? '<a class="stage-button '+style+replay+'" href="'+esc(playback.url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(playback.aria)+'">'+iconMarkup+'</a>'
+      : '<button type="button" class="stage-button '+style+'" data-stage="'+key+'" data-series="'+esc(s.id)+'" aria-label="'+esc(s.name+' · '+label+' · '+text)+'" aria-expanded="'+(current===key)+'">'+iconMarkup+'</button>';
     return '<div class="stage-cell'+(connected?" connected":"")+(i===0?" stage-first":"")+(i===6?" stage-last":"")+'">'+control+'<span class="stage-mobile">'+label+'</span><span class="stage-caption '+style+replay+'">'+esc(replay?playback.label:text)+'</span></div>';
   }).join("")+'</div>'+(current?'<div class="row-more"><h3>'+esc(stages.find(([k])=>k===current)[1])+' · '+esc(s.name)+'</h3>'+(current==="air"?airSummary(s):eventList(eventsFor(s.id,current)))+'</div>':"");
 }
