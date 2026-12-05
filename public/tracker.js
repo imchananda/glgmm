@@ -357,7 +357,7 @@ function adminUI() {
 }
 function render() {
   document.body.dataset.page=state.page;
-  const titles={tracker:["GMMTV <span>GL Series Tracker</span>","ติดตามซีรีส์ Girls’ Love (GL) ของ GMMTV ตั้งแต่เปิดตัวถึงวันออนแอร์"],calendar:["ปฏิทิน<span>ออนแอร์</span>","ดูวันเริ่มฉาย ตารางรายตอน และเรื่องที่รอยืนยันกำหนด"],admin:["จัดการ<span>ซีรีส์</span>","แก้ไขข้อมูลซีรีส์และบันทึกความคืบหน้าล่าสุด"]};
+  const titles={tracker:["GMMTV <br class=\"hero-mobile-break\"><span>GL Series <br class=\"hero-mobile-break\">Tracker</span>",""],calendar:["ปฏิทิน<span>ออนแอร์</span>","ดูวันเริ่มฉาย ตารางรายตอน และเรื่องที่รอยืนยันกำหนด"],admin:["จัดการ<span>ซีรีส์</span>","แก้ไขข้อมูลซีรีส์และบันทึกความคืบหน้าล่าสุด"]};
   document.querySelector("#page-title").innerHTML=titles[state.page][0];
   document.querySelector("#page-description").textContent=titles[state.page][1];
   document.querySelectorAll("button[data-view]").forEach(b=>{if(b.dataset.view===state.page)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
