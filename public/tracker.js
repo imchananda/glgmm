@@ -102,7 +102,7 @@ function stageInfo(series,stage) {
   if(stage==="air") {
     const {status,date}=airInfo(series);
     if(status==="airing")return ["current","กำลังฉาย","▶"];
-    if(status==="ended")return ["done","ฉายจบ","✓"];
+    if(status==="ended")return ["done","ฉายจบแล้ว","✓"];
     if(status==="postponed")return ["none","เลื่อนฉาย","–"];
     if(status==="scheduled")return ["planned",dateText(date,true)||"มีกำหนด","▣"];
     return ["none","รออัปเดต","·"];
@@ -226,13 +226,19 @@ view.addEventListener("submit",async event=>{
 function eventList(events) {
   return events.length?'<ol class="events">'+events.map(e=>'<li>'+(e.date?'<time datetime="'+esc(e.date)+'">'+esc(dateText(e.date))+'</time> ':"")+'<b>'+esc(stages.find(([k])=>k===e.stage)?.[1]??"อัปเดต")+(e.queue?' · Q'+esc(e.queue):'')+'</b>'+(e.detail?' · '+esc(e.detail):'')+(e.url?' · '+dataLink(e.url,"แหล่งอ้างอิง"):'')+'</li>').join("")+'</ol>':'<p>ยังไม่มีอัปเดตในขั้นตอนนี้</p>';
 }
-function seriesProgressBadge(series) {
-  if(hasAired(series)) {
-    const url=safeLinkUrl(series.watch_url);
+function seriesPlayback(series) {
+  const {status}=airInfo(series);
+  if(status!=="airing"&&status!=="ended")return null;
+  const url=safeLinkUrl(series.watch_url);
+  const replay=status==="ended";
+  const label=replay?"ดูย้อนหลัง":"รับชม";
+  return {url,replay,label,aria:label+" "+series.name+" (เปิดแท็บใหม่)"};
+}
+function seriesProgressBadge(series,playback) {
+  if(playback) {
     const icon='<i aria-hidden="true">▶</i>';
-    return url
-      ? '<a class="mobile-progress watch-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc("รับชม "+series.name+" (เปิดแท็บใหม่)")+'">'+icon+'<strong>รับชม</strong></a>'
-      : '<span class="mobile-progress air">'+icon+'<strong>ออนแอร์แล้ว</strong></span>';
+    if(!playback.url)return '<span class="mobile-progress air">'+icon+'<strong>'+(playback.replay?"ฉายจบแล้ว":"กำลังฉาย")+'</strong></span>';
+    return '<a class="mobile-progress watch-link'+(playback.replay?' replay':'')+'" href="'+esc(playback.url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(playback.aria)+'">'+icon+'<strong>'+playback.label+'</strong></a>';
   }
   const step=[...stages].reverse().find(([key])=>key!=="air"&&stageInfo(series,key)[0]!=="none");
   const {status,date}=airInfo(series);
@@ -247,11 +253,17 @@ function seriesProgressBadge(series) {
 function seriesRow(s) {
   const current=state.expanded?.id===s.id?state.expanded.stage:null;
   const mobileOpen=state.mobile.has(s.id);
+  const playback=seriesPlayback(s);
   const teaser=mediaFor(s.id).find(m=>m.type==="teaser");
-  return '<div class="series'+(mobileOpen?' mobile-open':'')+'"><div class="series-info"><div class="series-copy"><span class="lineup-tag">'+esc(s.lineup)+'</span><button class="series-name" data-detail="'+esc(s.id)+'">'+esc(s.name)+'</button>'+launchBadge(s)+(teaser?'<span class="series-meta">'+dataLink(teaser.url,"ดูทีเซอร์")+'</span>':"")+'</div>'+seriesProgressBadge(s)+'</div><button class="quiet mobile-toggle" data-mobile="'+esc(s.id)+'" aria-expanded="'+mobileOpen+'">'+(mobileOpen?"ซ่อนไทม์ไลน์":"ดูไทม์ไลน์")+'</button>'+stages.map(([key,label],i)=>{
+  return '<div class="series'+(mobileOpen?' mobile-open':'')+'"><div class="series-info"><div class="series-copy"><span class="lineup-tag">'+esc(s.lineup)+'</span><button class="series-name" data-detail="'+esc(s.id)+'">'+esc(s.name)+'</button>'+launchBadge(s)+(teaser?'<span class="series-meta">'+dataLink(teaser.url,"ดูทีเซอร์")+'</span>':"")+'</div>'+seriesProgressBadge(s,playback)+'</div><button class="quiet mobile-toggle" data-mobile="'+esc(s.id)+'" aria-expanded="'+mobileOpen+'">'+(mobileOpen?"ซ่อนไทม์ไลน์":"ดูไทม์ไลน์")+'</button>'+stages.map(([key,label],i)=>{
     const [style,text,icon]=stageInfo(s,key);
     const connected=style==="done"&&i>0&&stageInfo(s,stages[i-1][0])[0]==="done";
-    return '<div class="stage-cell'+(connected?" connected":"")+(i===0?" stage-first":"")+(i===6?" stage-last":"")+'"><button type="button" class="stage-button '+style+'" data-stage="'+key+'" data-series="'+esc(s.id)+'" aria-label="'+esc(s.name+' · '+label+' · '+text)+'" aria-expanded="'+(current===key)+'">'+icon+'</button><span class="stage-mobile">'+label+'</span><span class="stage-caption '+style+'">'+esc(text)+'</span></div>';
+    const watch=key==="air"&&playback?.url;
+    const replay=watch&&playback.replay?" replay":"";
+    const control=watch
+      ? '<a class="stage-button '+style+replay+'" href="'+esc(playback.url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(playback.aria)+'"><span aria-hidden="true">▶</span></a>'
+      : '<button type="button" class="stage-button '+style+'" data-stage="'+key+'" data-series="'+esc(s.id)+'" aria-label="'+esc(s.name+' · '+label+' · '+text)+'" aria-expanded="'+(current===key)+'">'+icon+'</button>';
+    return '<div class="stage-cell'+(connected?" connected":"")+(i===0?" stage-first":"")+(i===6?" stage-last":"")+'">'+control+'<span class="stage-mobile">'+label+'</span><span class="stage-caption '+style+replay+'">'+esc(replay?playback.label:text)+'</span></div>';
   }).join("")+'</div>'+(current?'<div class="row-more"><h3>'+esc(stages.find(([k])=>k===current)[1])+' · '+esc(s.name)+'</h3>'+(current==="air"?airSummary(s):eventList(eventsFor(s.id,current)))+'</div>':"");
 }
 function seriesSortRank(series) {
