@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="ติดตามไลน์อัป คิวถ่ายทำ และกำหนดฉายซีรีส์ GMMTV">
+<title>GMMTV Series Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400..700&family=Pixelify+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/tracker.css">
+<script src="/tracker.js" defer></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="shell header-inner">
+    <a class="brand" href="/" aria-label="GMMTV Series Tracker หน้าหลัก">
+      <span class="logo" aria-hidden="true"><i></i></span>
+      <span>GMMTV <strong>TRACKER</strong><small>LINEUP DATABASE</small></span>
+    </a>
+    <nav class="top-nav" aria-label="เมนูหลัก">
+      <button type="button" data-view="tracker" aria-current="page">ไทม์ไลน์</button>
+      <button type="button" data-view="calendar">ปฏิทินฉาย</button>
+      <button type="button" data-view="admin" class="admin-nav">หลังบ้าน</button>
+    </nav>
+  </div>
+</header>
+<main class="shell" id="main">
+  <section class="hero">
+    <div class="hero-copy">
+      <div class="hero-kicker"><i aria-hidden="true"></i> SERIES TRACKER</div>
+      <h1 id="page-title">ไทม์ไลน์<span>ซีรีส์</span></h1>
+      <p id="page-description">ติดตามทุกเรื่องในไลน์อัป ตั้งแต่เปิดตัวถึงวันออนแอร์</p>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <span class="star star-a">✦</span><span class="star star-b">✦</span>
+      <div class="crt"><div class="screen"><i></i></div><span></span></div>
+      <div class="checkers"></div>
+    </div>
+  </section>
+  <p class="message" id="connection" role="status"></p>
+  <section id="view" aria-labelledby="page-title"></section>
+</main>
+<dialog id="detail" aria-labelledby="detail-title"></dialog>
+<footer class="shell foot"><span>GMMTV SERIES TRACKER</span><small>เว็บติดตามสำหรับแฟนซีรีส์</small></footer>
+</body>
+</html>
