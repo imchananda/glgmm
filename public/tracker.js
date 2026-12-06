@@ -214,16 +214,10 @@ function launchBadge(series) {
   if(!finish)return '<span class="launch-badge"><small>รอวันที่เริ่มออนแอร์</small></span>';
   if(days===null)return '<span class="launch-badge"><small>ตรวจสอบวันเปิดตัวและวันฉาย</small></span>';
   const rangeLabel="จาก "+dateText(launch)+" ถึง "+dateText(finish)+(stopped?" (วันเริ่มออนแอร์)":" (วันนี้)");
-  const start=new Date(launch+"T00:00:00Z"), end=new Date(finish+"T00:00:00Z");
-  let months=(end.getUTCFullYear()-start.getUTCFullYear())*12+end.getUTCMonth()-start.getUTCMonth();
-  const anchor=count=>{
-    const d=new Date(start); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth()+count);
-    const last=new Date(d); last.setUTCMonth(last.getUTCMonth()+1); last.setUTCDate(0);
-    d.setUTCDate(Math.min(start.getUTCDate(),last.getUTCDate()));return d;
-  };
-  if(anchor(months)>end)months--;
-  const quantities=[[Math.floor(months/12),"ปี"],[months%12,"เดือน"],[(end-anchor(months))/86400000,"วัน"]];
-  return '<span class="launch-badge '+(stopped?"launch-finished":"launch-running")+'"><span class="pixel-clock" role="img" aria-label="'+rangeLabel+'" title="'+rangeLabel+'"></span><span>'+quantities.filter(([n,unit])=>n||(unit==="วัน"&&finish===launch)).map(([n,unit])=>'<b>'+n+'</b> '+unit).join(' ')+'</span></span>';
+  const daysPerMonth=30, monthsPerYear=12;
+  const months=Math.floor(days/daysPerMonth);
+  const quantities=[[Math.floor(months/monthsPerYear),"ปี"],[months%monthsPerYear,"เดือน"],[days%daysPerMonth,"วัน"]];
+  return '<span class="launch-badge '+(stopped?"launch-finished":"launch-running")+'"><span class="pixel-clock" role="img" aria-label="'+rangeLabel+'" title="'+rangeLabel+'"></span><span>'+quantities.filter(([n,unit])=>n||(unit==="วัน"&&days===0)).map(([n,unit])=>'<b>'+n+'</b> '+unit).join(' ')+'</span></span>';
 }
 view.addEventListener("submit",async event=>{
   if(!event.target.matches("[data-lineup-settings]"))return;
