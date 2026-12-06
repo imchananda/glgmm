@@ -263,13 +263,18 @@ function seriesProgressBadge(series,playback) {
   return '<span class="mobile-progress '+theme+'"><i aria-hidden="true">'+(hasAir?"▶":glyph)+'</i><span><strong>'+esc(title)+'</strong>'+(detail?'<small>'+esc(detail)+'</small>':'')+'</span></span>';
 }
 function seriesRow(s) {
+  const thaiName=String(s.name??"").trim();
+  const englishName=String(s.english??"").trim();
+  const title=englishName&&englishName!==thaiName
+    ? '<span lang="en">'+esc(englishName)+'</span><br><span class="series-name-th" lang="th">'+esc(thaiName)+'</span>'
+    : esc(thaiName);
   const current=state.expanded?.id===s.id?state.expanded.stage:null;
   const mobileOpen=state.mobile.has(s.id);
   const playback=seriesPlayback(s);
   const teaser=mediaFor(s.id).find(m=>m.type==="teaser");
   const steps=stages.map(([key])=>stageInfo(s,key));
   const latest=steps.findLastIndex(([style,,icon],index)=>index>0&&(style!=="none"||icon==="dash"));
-  return '<div class="series'+(mobileOpen?' mobile-open':'')+'"><div class="series-info"><div class="series-copy"><span class="lineup-tag">'+esc(s.lineup)+'</span><button class="series-name" data-detail="'+esc(s.id)+'">'+esc(s.name)+'</button>'+launchBadge(s)+(teaser?'<span class="series-meta">'+dataLink(teaser.url,"ดูทีเซอร์")+'</span>':"")+'</div>'+seriesProgressBadge(s,playback)+'</div><button class="quiet mobile-toggle" data-mobile="'+esc(s.id)+'" aria-expanded="'+mobileOpen+'">'+(mobileOpen?"ซ่อนไทม์ไลน์":"ดูไทม์ไลน์")+'</button>'+stages.map(([key,label],i)=>{
+  return '<div class="series'+(mobileOpen?' mobile-open':'')+'"><div class="series-info"><div class="series-copy"><span class="lineup-tag">'+esc(s.lineup)+'</span><button class="series-name" data-detail="'+esc(s.id)+'">'+title+'</button>'+launchBadge(s)+(teaser?'<span class="series-meta">'+dataLink(teaser.url,"ดูทีเซอร์")+'</span>':"")+'</div>'+seriesProgressBadge(s,playback)+'</div><button class="quiet mobile-toggle" data-mobile="'+esc(s.id)+'" aria-expanded="'+mobileOpen+'">'+(mobileOpen?"ซ่อนไทม์ไลน์":"ดูไทม์ไลน์")+'</button>'+stages.map(([key,label],i)=>{
     const [style,text,icon]=steps[i];
     const connected=style==="done"&&steps[i-1]?.[0]==="done";
     const watch=key==="air"&&playback?.url;
@@ -397,9 +402,14 @@ function seriesHistory(series) {
   if(status!=="unknown")entries.push({stage:"air",date,detail:airStatuses[status]});
   return eventList(entries);
 }
+function launchDaysText(series) {
+  const {days,stopped}=timelineTiming(series);
+  if(days===null)return "ยังคำนวณไม่ได้";
+  return days.toLocaleString("en-US")+" วัน "+(stopped?"ถึงวันเริ่มออนแอร์":"ถึงวันนี้");
+}
 function drawDetail(s) {
   if (!s) return;
-  dialog.innerHTML='<header><div><span class="lineup-tag">'+esc(s.lineup)+'</span><h2 id="detail-title">'+esc(s.name)+'</h2>'+(s.english?'<p>'+esc(s.english)+'</p>':"")+'</div><button class="ctrl" data-close>ปิด</button></header><section><div class="detail-grid"><div><b>ผู้กำกับ</b>'+esc(s.director||"ยังไม่ประกาศ")+'</div><div><b>จำนวนตอน</b>'+esc(s.episodes?s.episodes+" ตอน":"ยังไม่ประกาศ")+'</div><div><b>ออนแอร์</b>'+esc(airText(s))+airClock(s,true)+'</div><div><b>ช่องทางรับชม</b>'+esc(s.channel||"ยังไม่ประกาศ")+'</div><div class="span-two"><b>นักแสดง</b>'+esc(s.cast||"ยังไม่ประกาศ").replace(/\n/g,"<br>")+'</div></div>'+(s.summary?'<h3>เรื่องย่อ</h3><p>'+esc(s.summary)+'</p>':"")+'<h3>คลิป</h3><ul class="events">'+mediaLinks(s.id)+'</ul><h3>ประวัติความคืบหน้า</h3>'+seriesHistory(s)+'</section>';
+  dialog.innerHTML='<header><div><span class="lineup-tag">'+esc(s.lineup)+'</span><h2 id="detail-title">'+esc(s.name)+'</h2>'+(s.english?'<p>'+esc(s.english)+'</p>':"")+'</div><button class="ctrl" data-close>ปิด</button></header><section><div class="detail-grid"><div><b>ผู้กำกับ</b>'+esc(s.director||"ยังไม่ประกาศ")+'</div><div><b>จำนวนตอน</b>'+esc(s.episodes?s.episodes+" ตอน":"ยังไม่ประกาศ")+'</div><div><b>ออนแอร์</b>'+esc(airText(s))+airClock(s,true)+'</div><div class="detail-channel"><b>ช่องทางรับชม</b>'+esc(s.channel||"ยังไม่ประกาศ")+'</div><div class="span-two"><b>จำนวนวันตั้งแต่เปิดตัว</b><span data-launch-days="'+esc(s.id)+'">'+esc(launchDaysText(s))+'</span></div><div class="span-two"><b>นักแสดง</b>'+esc(s.cast||"ยังไม่ประกาศ").replace(/\n/g,"<br>")+'</div></div>'+(s.summary?'<h3>เรื่องย่อ</h3><p>'+esc(s.summary)+'</p>':"")+'<h3>คลิป</h3><ul class="events">'+mediaLinks(s.id)+'</ul><h3>ประวัติความคืบหน้า</h3>'+seriesHistory(s)+'</section>';
   if(!dialog.open) dialog.showModal();
 }
 function input(label,name,value="",options="") {
@@ -602,6 +612,11 @@ function updateDisplayedDay() {
   if (today===displayedDay) return;
   displayedDay=today;
   if((state.page==="calendar"||state.page==="tracker")&&state.data)render();
+  const launchDays=dialog.querySelector("[data-launch-days]");
+  if(dialog.open&&launchDays) {
+    const series=state.data?.series.find(item=>item.id===launchDays.dataset.launchDays);
+    if(series)launchDays.textContent=launchDaysText(series);
+  }
   for (const clock of document.querySelectorAll("[data-air-clock]")) {
     const series=state.data?.series.find(item=>item.id===clock.dataset.airClock);
     if(series) clock.innerHTML=airClockText(series,Object.hasOwn(clock.dataset,"detailed"));
